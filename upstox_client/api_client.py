@@ -17,6 +17,7 @@ from multiprocessing.pool import ThreadPool
 import os
 import re
 import tempfile
+from threading import Lock
 
 # python 2 and python 3 compatibility library
 import six
@@ -61,11 +62,12 @@ class ApiClient(object):
 
     def __init__(self, configuration=None, header_name=None, header_value=None,
                  cookie=None):
+        self._pool = None
+        self._pool_lock = Lock()
         if configuration is None:
             configuration = Configuration()
         self.configuration = configuration
 
-        self.pool = ThreadPool()
         self.rest_client = rest.RESTClientObject(configuration)
         self.default_headers = {}
         if header_name is not None:
@@ -76,10 +78,24 @@ class ApiClient(object):
         self.default_headers["X-Upstox-SDK-Language"] = "python"
         self.default_headers["X-Upstox-SDK-Version"] = "2.14.0"
 
+    @property
+    def pool(self):
+        with self._pool_lock:
+            if self._pool is None:
+                self._pool = ThreadPool()
+            return self._pool
+
+    @pool.setter
+    def pool(self, value):
+        with self._pool_lock:
+            self._pool = value
+
     def __del__(self):
+        if self._pool is None:
+            return
         try:
-            self.pool.close()
-            self.pool.join()
+            self._pool.close()
+            self._pool.join()
         except Exception as e:
             print(f"Error during ApiClient cleanup: {e}")
 
